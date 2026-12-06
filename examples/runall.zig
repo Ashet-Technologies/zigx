@@ -1,28 +1,19 @@
-pub fn main() !u8 {
-    var arena_instance: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
-    const arena = arena_instance.allocator();
-    const cmdline = try Cmdline.alloc(arena);
+pub fn main(init: std.process.Init) !u8 {
+    const cmdline = try init.minimal.args.toSlice(init.arena.allocator());
     var count: usize = 0;
-    for (1..cmdline.len()) |arg_index| {
-        const exe = cmdline.arg(arg_index);
-        const name = std.fs.path.stem(exe);
+    for (cmdline[1..]) |exe| {
+        const name = std.Io.Dir.path.stem(exe);
 
         const args1 = .{exe};
         const args2 = .{ exe, "fixed" };
         const args: []const []const u8 = if (std.mem.eql(u8, name, "queryfont")) &args2 else &args1;
         std.log.info("[RUN] {s}", .{exe});
-        var child: std.process.Child = .init(args, arena);
-        try child.spawn();
-        const term = try child.wait();
-        switch (term) {
-            .Exited => |code| if (code != 0) {
-                std.log.err("{s} failed", .{name});
-                return 0xff;
-            },
-            else => |sig| {
-                std.log.err("{s} {s} with {}", .{ name, @tagName(sig), sig });
-                return 0xff;
-            },
+        var child = try std.process.spawn(init.io, .{ .argv = args });
+        defer child.kill(init.io);
+        const term = try child.wait(init.io);
+        if (!term.success()) {
+            std.log.err("{s} failed: {f}", .{ name, term });
+            return 0xff;
         }
         count += 1;
     }
@@ -32,4 +23,3 @@ pub fn main() !u8 {
 }
 
 const std = @import("std");
-const Cmdline = @import("Cmdline.zig");

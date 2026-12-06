@@ -1,25 +1,6 @@
 //! This file contains apis that I'm unsure whether to include as they are.
-pub const ConnectError = error{
-    GetDisplay,
-    BadDisplay,
-
-    // Errors resulting from connect
-    SystemResources,
-    ConnectionTimedOut,
-    AccessDenied,
-    PermissionDenied,
-    FileNotFound,
-    ProcessFdQuotaExceeded,
-    SystemFdQuotaExceeded,
-    ConnectionRefused,
-    AddressNotAvailable,
-    UnknownHostName,
-    Unexpected,
-
-    // Error from authenticate error
-    AuthRejected,
-};
-pub fn connect(env: *std.process.Environ.Map, read_buffer: []u8) ConnectError!x11.Authenticator.Success {
+pub const ConnectError = error{ GetDisplay, BadDisplay, AuthRejected } || x11.ConnectError;
+pub fn connect(io: std.Io, env: *const std.process.Environ.Map, read_buffer: []u8) ConnectError!x11.Authenticator.Success {
     const display = x11.getDisplay(env) catch |err| {
         x11.log.err("failed to get x11 display with {s}", .{@errorName(err)});
         return error.GetDisplay;
@@ -35,26 +16,14 @@ pub fn connect(env: *std.process.Environ.Map, read_buffer: []u8) ConnectError!x1
             return error.BadDisplay;
         },
     };
-    const address, const initial_stream = x11.connect(&host) catch |err| return switch (err) {
-        error.SystemResources,
-        error.ConnectionTimedOut,
-        error.AccessDenied,
-        error.Unexpected,
-        error.PermissionDenied,
-        error.FileNotFound,
-        error.ProcessFdQuotaExceeded,
-        error.SystemFdQuotaExceeded,
-        error.ConnectionRefused,
-        error.AddressNotAvailable,
-        error.UnknownHostName,
-        => |e| {
-            x11.log.err("connect to {f} failed with {s}", .{ host, @errorName(err) });
-            return e;
-        },
+    const address, const initial_stream = x11.connect(io, &host) catch |err| {
+        x11.log.err("connect to {f} failed with {s}", .{ host, @errorName(err) });
+        return err;
     };
-    errdefer x11.disconnect(initial_stream);
     x11.log.info("connected to {f}", .{address});
-    return try x11.draft.authenticate(
+    return authenticate(
+        io,
+        env,
         display,
         &parsed_display,
         &host,
@@ -66,18 +35,22 @@ pub fn connect(env: *std.process.Environ.Map, read_buffer: []u8) ConnectError!x1
 }
 
 pub fn authenticate(
+    io: std.Io,
+    env: *const std.process.Environ.Map,
     display: x11.Display,
     parsed_display: *const x11.ParsedDisplay,
     host: *const x11.Host,
-    address: *const std.net.Address,
-    stream: std.net.Stream,
+    address: *const x11.Address,
+    stream: std.Io.net.Stream,
     stream_read_buffer: []u8,
     opt: struct {
         order: x11.Authenticator.Order = .auth_first,
     },
 ) error{AuthRejected}!x11.Authenticator.Success {
-    var filename_buffer: [std.fs.max_path_bytes]u8 = undefined;
+    var filename_buffer: [std.Io.Dir.max_path_bytes]u8 = undefined;
     var authenticator: x11.Authenticator = .{
+        .io = io,
+        .environ = env,
         .display = display,
         .parsed_display = parsed_display,
         .host = host,
@@ -88,6 +61,7 @@ pub fn authenticate(
         .order = opt.order,
     };
     defer authenticator.deinit();
+    errdefer x11.disconnect(authenticator.stream, io);
     while (true) switch (authenticator.next()) {
         .reply => |reply| switch (reply) {
             .success => |success| return success,
@@ -164,7 +138,7 @@ pub fn readSetupDynamic(
         }
         const vendor_written = old_remaining - source.replyRemainingSize();
         const vendor_remaining = setup.vendor_len - vendor_written;
-        try source.replyDiscard(vendor_remaining + x11.pad4Len(@truncate(setup.vendor_len)));
+        try source.replyDiscard(@intCast(vendor_remaining + x11.pad4Len(@truncate(setup.vendor_len))));
     }
 
     for (0..setup.format_count) |index| {

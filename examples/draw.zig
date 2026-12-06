@@ -13,7 +13,7 @@ const Ids = struct {
         };
     }
     pub fn presentEventId(self: Ids) u32 {
-        return @intFromEnum(self.range.addAssumeCapacity(4));
+        return @backingInt(self.range.addAssumeCapacity(4));
     }
     const needed_capacity = 5;
 };
@@ -24,22 +24,22 @@ const Root = struct {
     depth: x11.Depth,
 };
 
-pub fn main() !void {
+pub fn main(init: std.process.Init) !void {
     try x11.wsaStartup();
 
-    const stream: std.net.Stream, const ids: Ids, const root: Root = blk: {
+    const stream: std.Io.net.Stream, const ids: Ids, const root: Root = blk: {
         var read_buffer: [1000]u8 = undefined;
-        var socket_reader, const used_auth = try x11.draft.connect(&read_buffer);
-        errdefer x11.disconnect(socket_reader.getStream());
+        var socket_reader, const used_auth = try x11.draft.connect(init.io, init.environ_map, &read_buffer);
+        errdefer x11.disconnect(socket_reader.stream, init.io);
         _ = used_auth;
-        const setup = x11.readSetupSuccess(socket_reader.interface()) catch |err| switch (err) {
-            error.ReadFailed => return socket_reader.getError().?,
+        const setup = x11.readSetupSuccess(&socket_reader.interface) catch |err| switch (err) {
+            error.ReadFailed => return socket_reader.err.?,
             error.EndOfStream, error.Protocol => |e| return e,
         };
         std.log.info("setup reply {f}", .{setup});
-        var source: x11.Source = .initFinishSetup(socket_reader.interface(), &setup);
+        var source: x11.Source = .initFinishSetup(&socket_reader.interface, &setup);
         const screen = (x11.draft.readSetupDynamic(&source, &setup, .{}) catch |err| switch (err) {
-            error.ReadFailed => return socket_reader.getError().?,
+            error.ReadFailed => return socket_reader.err.?,
             error.EndOfStream, error.Protocol => |e| return e,
         }) orelse {
             std.log.err("no screen?", .{});
@@ -51,7 +51,8 @@ pub fn main() !void {
             std.process.exit(0xff);
         }
         break :blk .{
-            socket_reader.getStream(), .{ .range = id_range }, .{
+            socket_reader.stream, .{ .range = id_range },
+            .{
                 .window = screen.root,
                 .visual = screen.root_visual,
                 .depth = x11.Depth.init(screen.root_depth) orelse std.debug.panic(
@@ -61,17 +62,17 @@ pub fn main() !void {
             },
         };
     };
-    defer x11.disconnect(stream);
+    defer x11.disconnect(stream, init.io);
 
     var write_buffer: [1000]u8 = undefined;
     var read_buffer: [1000]u8 = undefined;
-    var socket_writer = x11.socketWriter(stream, &write_buffer);
-    var socket_reader = x11.socketReader(stream, &read_buffer);
+    var socket_writer = x11.socketWriter(stream, init.io, &write_buffer);
+    var socket_reader = x11.socketReader(stream, init.io, &read_buffer);
     var sink: x11.RequestSink = .{ .writer = &socket_writer.interface };
-    var source: x11.Source = .initAfterSetup(socket_reader.interface());
+    var source: x11.Source = .initAfterSetup(&socket_reader.interface);
     run(ids, &root, &sink, &source) catch |err| switch (err) {
         error.WriteFailed => |e| return x11.onWriteError(e, socket_writer.err.?),
-        error.ReadFailed, error.EndOfStream, error.Protocol => |e| return source.onReadError(e, socket_reader.getError()),
+        error.ReadFailed, error.EndOfStream, error.Protocol => |e| return source.onReadError(e, socket_reader.err),
         error.UnexpectedMessage => |e| return e,
     };
 }
@@ -270,13 +271,13 @@ const Mode = enum {
     fill_convex,
 
     fn add(mode: Mode, value: u32) Mode {
-        return @enumFromInt((@as(u32, @intFromEnum(mode)) + value) % std.meta.fields(Mode).len);
+        return @fromBackingInt(@intCast((@as(u32, @backingInt(mode)) + value) % @typeInfo(Mode).@"enum".field_names.len));
     }
     pub fn next(mode: Mode) Mode {
         return mode.add(1);
     }
     pub fn prev(mode: Mode) Mode {
-        return mode.add(std.meta.fields(Mode).len - 1);
+        return mode.add(@typeInfo(Mode).@"enum".field_names.len - 1);
     }
 };
 

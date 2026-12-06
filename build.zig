@@ -67,7 +67,7 @@ pub fn build(b: *std.Build) void {
         .root_module = b.createModule(.{
             .root_source_file = b.path("examples/runall.zig"),
             .target = target,
-            .optimize = .Debug,
+            .optimize = .debug,
             .single_threaded = true,
         }),
     });

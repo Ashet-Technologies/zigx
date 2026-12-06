@@ -1,5 +1,10 @@
 # zigx
 
+> **NOTE:** This is a hard fork of https://github.com/marler8997/zigx so Ashet OS can keep the same API for the ease of upgrading Ashet OS over time.
+>
+> We thank [Jonathan Marler](https://github.com/marler8997) a lot for the great work!
+
+
 An x11 client library for Zig applications.
 
 # What you should know about X

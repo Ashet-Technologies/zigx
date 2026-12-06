@@ -20,27 +20,21 @@ pub fn ArrayPointer(comptime T: type) type {
         .pointer => |info| {
             switch (info.size) {
                 .one => switch (@typeInfo(info.child)) {
-                    .Array => |array_info| @Pointer(
+                    .array => |array_info| @Pointer(
                         .many,
                         .{
                             .@"const" = true,
                         },
                         array_info.child,
-                        array_info.sentinel,
+                        array_info.sentinel(),
                     ),
                     else => @compileError(err),
                 },
                 .slice => @Pointer(
                     .many,
-                    .{
-                        .@"const" = info.is_const,
-                        .@"volatile" = info.is_volatile,
-                        .@"align" = info.alignment,
-                        .@"addrspace" = info.address_space,
-                        .@"allowzero" = info.is_allowzero,
-                    },
+                    info.attrs,
                     info.child,
-                    info.sentinel_ptr,
+                    info.sentinel(),
                 ),
                 else => @compileError(err),
             }

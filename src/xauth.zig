@@ -1,11 +1,6 @@
 const std = @import("std");
 const x11 = @import("x11");
 
-const global = struct {
-    pub var arena_instance = std.heap.ArenaAllocator.init(std.heap.page_allocator);
-    pub const arena = arena_instance.allocator();
-};
-
 const Opt = struct {
     auth_filename: ?[]const u8 = null,
 };
@@ -24,9 +19,9 @@ fn usage() void {
     , .{});
 }
 
-pub fn main() !void {
-    const all_args = try std.process.argsAlloc(global.arena);
-    // no need to free
+pub fn main(init: std.process.Init) !void {
+    const arena = init.arena.allocator();
+    const all_args = try arena.dupe([:0]const u8, try init.minimal.args.toSlice(arena));
 
     var opt = Opt{};
     const args = blk: {
@@ -61,39 +56,36 @@ pub fn main() !void {
     if (std.mem.eql(u8, cmd, "help")) {
         usage();
     } else if (std.mem.eql(u8, cmd, "list")) {
-        try list(opt, cmd_args);
+        try list(init.io, init.environ_map, opt, cmd_args);
     } else {
         std.log.err("invalid command \"{s}\"", .{cmd});
         std.process.exit(1);
     }
 }
 
-fn list(opt: Opt, cmd_args: []const [:0]const u8) !void {
+fn list(io: std.Io, env: *const std.process.Environ.Map, opt: Opt, cmd_args: []const [:0]const u8) !void {
     if (cmd_args.len != 0) {
         std.log.err("list command doesn't accept any arguments", .{});
         std.process.exit(1);
     }
 
     if (opt.auth_filename) |filename| {
-        const file = std.fs.cwd().openFile(filename, .{}) catch |err| {
+        const file = std.Io.Dir.cwd().openFile(io, filename, .{}) catch |err| {
             std.log.err("open '{s}' failed with {s}", .{ filename, @errorName(err) });
             std.process.exit(1);
         };
-        defer file.close();
-        try list2(file);
+        defer file.close(io);
+        try list2(io, file);
     } else {
-        var filename_buf: [std.fs.max_path_bytes]u8 = undefined;
-        for (std.enums.valuesFromFields(
-            x11.AuthFileKind,
-            @typeInfo(x11.AuthFileKind).@"enum".fields,
-        )) |kind| {
-            if (x11.getAuthFilename(kind, &filename_buf) catch |err| {
+        var filename_buf: [std.Io.Dir.max_path_bytes]u8 = undefined;
+        for (std.enums.values(x11.AuthFileKind)) |kind| {
+            if (x11.getAuthFilename(env, kind, &filename_buf) catch |err| {
                 std.log.err("get auth filename ({s}) failed with {s}", .{ kind.context(), @errorName(err) });
                 continue;
             }) |filename| {
-                if (std.fs.cwd().openFile(filename, .{})) |file| {
-                    defer file.close();
-                    try list2(file);
+                if (std.Io.Dir.cwd().openFile(io, filename, .{})) |file| {
+                    defer file.close(io);
+                    try list2(io, file);
                 } else |err| {
                     std.log.info("open '{s}' failed with {s}", .{ filename, @errorName(err) });
                 }
@@ -102,19 +94,19 @@ fn list(opt: Opt, cmd_args: []const [:0]const u8) !void {
     }
 }
 
-fn list2(file: std.fs.File) !void {
+fn list2(io: std.Io, file: std.Io.File) !void {
     var file_read_buf: [4096]u8 = undefined;
-    var file_reader = file.reader(&file_read_buf);
+    var file_reader = file.reader(io, &file_read_buf);
     var reader: x11.AuthReader = .{ .reader = &file_reader.interface };
-    list3(&reader) catch |err| return switch (err) {
+    list3(io, &reader) catch |err| return switch (err) {
         error.ReadFailed => file_reader.err orelse error.ReadFailed,
         else => |e| e,
     };
 }
 
-fn list3(reader: *x11.AuthReader) !void {
+fn list3(io: std.Io, reader: *x11.AuthReader) !void {
     var stdout_buffer: [1000]u8 = undefined;
-    var stdout_writer = std.fs.File.stdout().writer(&stdout_buffer);
+    var stdout_writer = std.Io.File.stdout().writer(io, &stdout_buffer);
     const stdout = &stdout_writer.interface;
     var entry_index: u32 = 0;
     while (true) : (entry_index += 1) {

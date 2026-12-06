@@ -1,9 +1,8 @@
 .{
     .name = .x11,
     .version = "0.0.0",
-    .fingerprint = 0x3220e772e6b06bc9,
-    .zig_version = "0.15.2",
-    .minimum_zig_version = "0.15.2",
+    .fingerprint = 0x3220e772afc766c2,
+    .minimum_zig_version = "0.17.1",
     .dependencies = .{
         .TrueType = .{
             .url = "git+https://codeberg.org/andrewrk/TrueType#46319ef728dca8422dfc512cdc3423fa5649679c",
@@ -21,6 +20,7 @@
         "c",
         "examples",
         "src",
+        "zigversion",
         "test",
         "tools",
         "xtt",

@@ -6,13 +6,7 @@ pub fn Slice(comptime LenType: type, comptime Ptr: type) type {
         const ptr_info = @typeInfo(Ptr).pointer;
         pub const NativeSlice = @Pointer(
             .slice,
-            .{
-                .@"const" = ptr_info.is_const,
-                .@"volatile" = ptr_info.is_volatile,
-                .@"align" = ptr_info.alignment,
-                .@"addrspace" = ptr_info.address_space,
-                .@"allowzero" = ptr_info.is_allowzero,
-            },
+            ptr_info.attrs,
             ptr_info.child,
             ptr_info.sentinel(),
         );
@@ -62,13 +56,7 @@ pub fn SliceWithMaxLen(comptime LenType: type, comptime Ptr: type, comptime max_
         const ptr_info = @typeInfo(Ptr).pointer;
         pub const NativeSlice = @Pointer(
             .slice,
-            .{
-                .@"const" = ptr_info.is_const,
-                .@"volatile" = ptr_info.is_volatile,
-                .@"align" = ptr_info.alignment,
-                .@"addrspace" = ptr_info.address_space,
-                .@"allowzero" = ptr_info.is_allowzero,
-            },
+            ptr_info.attrs,
             ptr_info.child,
             ptr_info.sentinel(),
         );
